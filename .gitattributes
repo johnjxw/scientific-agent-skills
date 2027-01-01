@@ -1,0 +1,4 @@
+# Keep CC Switch skill archives slim; these paths remain in git history.
+/docs export-ignore
+/tests export-ignore
+/.github export-ignore
