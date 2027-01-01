@@ -1,0 +1,58 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Sync from upstream
+        env:
+          UPSTREAM_OWNER: K-Dense-AI
+          UPSTREAM_REPO: scientific-agent-skills
+          UPSTREAM_BRANCH: main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          OLD="$(git rev-parse HEAD)"
+          OLD_TREE="$(git rev-parse HEAD^{tree})"
+          TMP="$RUNNER_TEMP/sync"
+          mkdir -p "$TMP"
+          cp SKILL.md "$TMP/SKILL.md"
+          cp .gitattributes "$TMP/gitattributes"
+          cp .github/workflows/sync-upstream.yml "$TMP/sync-upstream.yml"
+
+          git fetch --depth=1 --no-tags "https://github.com/${UPSTREAM_OWNER}/${UPSTREAM_REPO}.git" "${UPSTREAM_BRANCH}"
+          UPSTREAM_SHA="$(git rev-parse FETCH_HEAD)"
+          git checkout --detach FETCH_HEAD
+
+          # Re-apply the fork's collective CC Switch customizations on top of upstream.
+          cp "$TMP/SKILL.md" SKILL.md
+          cp "$TMP/gitattributes" .gitattributes
+          mkdir -p .github/workflows
+          cp "$TMP/sync-upstream.yml" .github/workflows/sync-upstream.yml
+
+          git add -A
+          TREE="$(git write-tree)"
+          if [ "$TREE" = "$OLD_TREE" ]; then
+            echo "Already in sync with ${UPSTREAM_OWNER}/${UPSTREAM_REPO}@${UPSTREAM_SHA:0:12}"
+            exit 0
+          fi
+          NEW="$(git commit-tree "$TREE" -p "$OLD" -m "Sync upstream ${UPSTREAM_OWNER}/${UPSTREAM_REPO}@${UPSTREAM_SHA:0:12}")"
+          git push origin "$NEW:refs/heads/main"
+          echo "Pushed $NEW (upstream $UPSTREAM_SHA)"
